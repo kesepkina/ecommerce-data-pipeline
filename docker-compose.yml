@@ -181,7 +181,6 @@ services:
   # ---------- Airflow Initialization ----------
   airflow-init:
     build:
-      context: Training        # <- использует твой Dockerfile
       dockerfile: Dockerfile.airflow
     container_name: airflow-init
     depends_on:
@@ -201,7 +200,6 @@ services:
   # ---------- Airflow API Server (UI + REST API) ----------
   airflow-webserver:
     build:
-      context: Training
       dockerfile: Dockerfile.airflow
     container_name: airflow-webserver
     depends_on:
@@ -227,7 +225,6 @@ services:
   # ---------- Airflow Scheduler ----------
   airflow-scheduler:
     build:
-      context: Training
       dockerfile: Dockerfile.airflow
     container_name: airflow-scheduler
     depends_on:
@@ -252,7 +249,6 @@ services:
   # ---------- Airflow DAG Processor (обязателен начиная с Airflow 3) ----------
   airflow-dag-processor:
     build:
-      context: Training
       dockerfile: Dockerfile.airflow
     container_name: airflow-dag-processor
     depends_on:
@@ -275,7 +271,6 @@ services:
   # ---------- Superset ----------
   superset:
     build:
-      context: Training
       dockerfile: Dockerfile.superset
     container_name: superset
     ports:
@@ -295,7 +290,6 @@ services:
   dbt:
     container_name: dbt
     build:
-      context: Training
       dockerfile: Dockerfile.dbt
     working_dir: /usr/app
     command: ["sleep", "infinity"]
@@ -309,7 +303,6 @@ services:
   spark:
     platform: linux/arm64
     build:
-      context: Training
       dockerfile: spark/Dockerfile.spark
     container_name: spark
     ports:
