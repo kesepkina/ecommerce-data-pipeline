@@ -6,7 +6,7 @@ de1:
       driver: http
       host: clickhouse
       port: 8123
-      user: default
-      password: ""
+      user: "{{ env_var('CLICKHOUSE_USER', 'default') }}"
+      password: "{{ env_var('CLICKHOUSE_PASSWORD', '') }}"
       schema: default
       secure: false

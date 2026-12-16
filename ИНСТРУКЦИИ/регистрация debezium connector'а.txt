@@ -1,5 +1,7 @@
-запустить в терминале (нужно для работы kafka_to_minio.py)
+запустить в терминале (нужно для работы kafka_to_s3.py)
 
-Invoke-RestMethod -Method Post -Uri http://localhost:8083/connectors/ -ContentType "application/json" -InFile .\pg-connector.json
+python scripts/register_pg_connector.py
+
+(подставляет POSTGRES_* из .env в pg-connector.json и регистрирует коннектор)
 
 после запуска через пару секунд в kafka появится новый топик pg.public.orders, к которому уже подключится spark

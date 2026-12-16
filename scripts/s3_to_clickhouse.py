@@ -1,16 +1,18 @@
+import os
 from datetime import datetime
 
-from pyspark.sql import SparkSession
 from clickhouse_driver import Client
+from pyspark.sql import SparkSession
 
 
 spark = (
     SparkSession.builder
-    .appName("MinIOToClickHouse")
-    .config("spark.hadoop.fs.s3a.access.key", "minio")
-    .config("spark.hadoop.fs.s3a.secret.key", "minio123")
-    .config("spark.hadoop.fs.s3a.endpoint", "http://minio:9000")
+    .appName("S3ToClickHouse")
+    .config("spark.hadoop.fs.s3a.access.key", os.environ["S3_ACCESS_KEY"])
+    .config("spark.hadoop.fs.s3a.secret.key", os.environ["S3_SECRET_KEY"])
+    .config("spark.hadoop.fs.s3a.endpoint", os.environ.get("S3_ENDPOINT", "http://garage:3900"))
     .config("spark.hadoop.fs.s3a.path.style.access", "true")
+    .config("spark.hadoop.fs.s3a.endpoint.region", os.environ.get("S3_REGION", "garage"))
     .config(
         "spark.hadoop.fs.s3a.impl",
         "org.apache.hadoop.fs.s3a.S3AFileSystem",
@@ -28,6 +30,8 @@ client = Client(
     host="clickhouse",
     port=9000,
     database="sales",
+    user=os.environ.get("CLICKHOUSE_USER", "default"),
+    password=os.environ.get("CLICKHOUSE_PASSWORD", ""),
 )
 
 
@@ -42,7 +46,7 @@ existing_ids = {
 df = df.filter(~df.event_id.isin(existing_ids))
 
 
-print("Новые данные из MinIO:")
+print("Новые данные из S3:")
 df.show(truncate=False)
 
 

@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y curl && \
     tar -xzf OpenJDK11.tar.gz -C /opt/java/openjdk11 --strip-components=1 && \
     rm OpenJDK11.tar.gz
 
-# Копируем JAR файлы для Spark (поддержка MinIO и Clickhouse)
+# Копируем JAR файлы для Spark (поддержка S3 и Clickhouse)
 COPY ./spark/jars/aws-java-sdk-bundle-1.12.526.jar /opt/jars/
 COPY ./spark/jars/hadoop-aws-3.3.4.jar /opt/jars/
 COPY ./spark/jars/clickhouse-jdbc-0.5.0-all.jar /opt/jars/

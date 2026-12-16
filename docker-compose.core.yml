@@ -1,0 +1,180 @@
+# Стек: Postgres DWH + Airflow + Garage S3 + dbt + Superset
+# Запуск: docker compose -f docker-compose.core.yml up -d --build
+
+x-airflow-common-env: &airflow-common-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER}:${AIRFLOW_POSTGRES_PASSWORD}@postgres-airflow:5432/${AIRFLOW_POSTGRES_DB}
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+  AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+
+networks:
+  de_net:
+    driver: bridge
+
+volumes:
+  postgres_airflow_data:
+  postgres_app_data:
+  garage_meta:
+  garage_data:
+  superset_home:
+
+services:
+  postgres-dwh:
+    image: postgres:14
+    container_name: postgres-dwh
+    command: postgres -c wal_level=logical -c max_replication_slots=5 -c max_wal_senders=5
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres_app_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks: [de_net]
+
+  garage:
+    image: dxflrs/garage:v2.6.0
+    container_name: garage
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY}
+      GARAGE_DEFAULT_BUCKET: ${GARAGE_DEFAULT_BUCKET:-bucket}
+    volumes:
+      - ./config/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    ports:
+      - "9002:3900"   # S3 API
+      - "3903:3903"   # Admin UI
+    networks: [de_net]
+
+  postgres-airflow:
+    image: postgres:14
+    container_name: postgres-airflow
+    environment:
+      POSTGRES_USER: ${AIRFLOW_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${AIRFLOW_POSTGRES_DB}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres_airflow_data:/var/lib/postgresql/data
+    networks: [de_net]
+
+  airflow-init:
+    build:
+      dockerfile: Dockerfile.airflow
+    container_name: airflow-init
+    depends_on:
+      - postgres-airflow
+    entrypoint: >
+      bash -c "airflow db migrate &&
+               airflow users create --username $${AIRFLOW_ADMIN_USER} --password $${AIRFLOW_ADMIN_PASSWORD} --firstname Admin --lastname User --role Admin --email admin@example.com || true"
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    networks: [de_net]
+
+  airflow-webserver:
+    build:
+      dockerfile: Dockerfile.airflow
+    container_name: airflow-webserver
+    depends_on:
+      - airflow-init
+    command: api-server
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW__API__EXPOSE_CONFIG: "True"
+      AIRFLOW_CONN_S3_CONN: s3://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@garage:3900/
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./plugins:/opt/airflow/plugins
+      - ./logs:/opt/airflow/logs
+    ports:
+      - "8080:8080"
+    networks: [de_net]
+
+  airflow-scheduler:
+    build:
+      dockerfile: Dockerfile.airflow
+    container_name: airflow-scheduler
+    depends_on:
+      - airflow-init
+    command: scheduler
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-webserver:8080/execution/
+      AIRFLOW_CONN_S3_CONN: s3://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@garage:3900/
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./plugins:/opt/airflow/plugins
+      - ./logs:/opt/airflow/logs
+    networks: [de_net]
+
+  airflow-dag-processor:
+    build:
+      dockerfile: Dockerfile.airflow
+    container_name: airflow-dag-processor
+    depends_on:
+      - airflow-init
+    command: dag-processor
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: 10
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./plugins:/opt/airflow/plugins
+      - ./logs:/opt/airflow/logs
+    networks: [de_net]
+
+  dbt:
+    container_name: dbt
+    build:
+      dockerfile: Dockerfile.dbt
+    working_dir: /usr/app
+    command: ["sleep", "infinity"]
+    environment:
+#      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+#      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      POSTGRES_HOST: postgres-dwh
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./dbt:/usr/app
+      - ./dbt/profiles.yml:/root/.dbt/profiles.yml
+    depends_on:
+      - postgres-dwh
+    networks: [de_net]
+
+  superset:
+    build:
+      dockerfile: Dockerfile.superset
+    container_name: superset
+    ports:
+      - "8088:8088"
+    environment:
+      SUPERSET_ENV: development
+      SUPERSET_LOAD_EXAMPLES: "no"
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+    depends_on:
+      - postgres-dwh
+    networks: [de_net]
+    volumes:
+      - superset_home:/app/superset_home

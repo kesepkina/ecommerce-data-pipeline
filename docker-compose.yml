@@ -1,10 +1,12 @@
 version: "3.9"
 
-x-env: &default-env
-  MINIO_ROOT_USER: minio
-  MINIO_ROOT_PASSWORD: minio123
-  CLICKHOUSE_USER: admin
-  CLICKHOUSE_PASSWORD: clickhouse
+x-airflow-common-env: &airflow-common-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER}:${AIRFLOW_POSTGRES_PASSWORD}@postgres-airflow:5432/${AIRFLOW_POSTGRES_DB}
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+  AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
 
 networks:
   de_net:
@@ -15,22 +17,23 @@ volumes:
   postgres_app_data:
   postgres_superset_data:
   clickhouse_data:
-  minio_data:
+  garage_meta:
+  garage_data:
   superset_home:
   notebooks:
 
 services:
   # ---------- Postgres for app ----------
-  postgres-src:
+  postgres-dwh:
     image: postgres:14
-    container_name: postgres-src
+    container_name: postgres-dwh
     command: postgres -c wal_level=logical -c max_replication_slots=5 -c max_wal_senders=5
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=mydb
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d mydb"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -88,7 +91,7 @@ services:
 
   # ---------- Kafka UI ----------
   kafka-ui:
-    image: provectuslabs/kafka-ui:latest
+    image: provectuslabs/kafka-ui:v0.7.2
     container_name: kafka-ui
     depends_on:
       - kafka
@@ -104,40 +107,24 @@ services:
     networks:
       - de_net
 
-  # ---------- MinIO ----------
-  minio:
-    image: minio/minio:latest
-    container_name: minio
-    command: server /data --console-address ":9001"
+  # ---------- Garage S3 ----------
+  garage:
+    image: dxflrs/garage:v2.6.0
+    container_name: garage
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio123}
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
-    ports:
-      - "9002:9000"
-      - "9001:9001"
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY}
+      GARAGE_DEFAULT_BUCKET: ${GARAGE_DEFAULT_BUCKET:-bucket}
     volumes:
-      - minio_data:/data
-    networks: [de_net]
-    
-  # ---------- MinIO init (bucket + folders) ----------
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      - minio
-    entrypoint: >
-      /bin/sh -c "
-        sleep 5 &&
-        mc alias set local http://minio:9000 minio minio123 &&
-        mc mb local/bucket || true &&
-        mc mb local/bucket/batch_output || true &&
-        mc mb local/bucket/kafka_output || true &&
-        exit 0
-      "
+      - ./config/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    ports:
+      - "9002:3900"   # S3 API
+      - "3903:3903"   # Admin UI
     networks: [de_net]
 
   # ---------- ClickHouse ----------
@@ -150,12 +137,12 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     environment:
-      - CLICKHOUSE_DB=default
-      - CLICKHOUSE_USER=default
-      - CLICKHOUSE_PASSWORD=
-      - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
-      - CLICKHOUSE_ALLOW_SPARK=1
-      - CLICKHOUSE_NETWORK_COMPRESSION=1
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      CLICKHOUSE_ALLOW_SPARK: 1
+      CLICKHOUSE_NETWORK_COMPRESSION: 1
     networks:
       - de_net
 
@@ -166,11 +153,11 @@ services:
     image: postgres:14
     container_name: postgres-airflow
     environment:
-      - POSTGRES_USER=airflow
-      - POSTGRES_PASSWORD=airflow
-      - POSTGRES_DB=airflow
+      POSTGRES_USER: ${AIRFLOW_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${AIRFLOW_POSTGRES_DB}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -187,14 +174,11 @@ services:
       - postgres-airflow
     entrypoint: >
       bash -c "airflow db migrate &&
-               airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true"
+               airflow users create --username $${AIRFLOW_ADMIN_USER} --password $${AIRFLOW_ADMIN_PASSWORD} --firstname Admin --lastname User --role Admin --email admin@example.com || true"
     environment:
-      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
-      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres-airflow:5432/airflow
-      - AIRFLOW__CORE__FERNET_KEY=please_change_me
-      - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      - AIRFLOW__CORE__AUTH_MANAGER=airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
-      - AIRFLOW__API_AUTH__JWT_SECRET=please_change_me_jwt_secret
+      <<: *airflow-common-env
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
     networks: [de_net]
 
   # ---------- Airflow API Server (UI + REST API) ----------
@@ -206,14 +190,9 @@ services:
       - airflow-init
     command: api-server
     environment:
-      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
-      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres-airflow:5432/airflow
-      - AIRFLOW__CORE__FERNET_KEY=please_change_me
-      - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      - AIRFLOW__CORE__AUTH_MANAGER=airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
-      - AIRFLOW__API_AUTH__JWT_SECRET=please_change_me_jwt_secret
-      - AIRFLOW__API__EXPOSE_CONFIG=True
-      - AIRFLOW_CONN_S3_CONN=s3://minio:minio123@minio:9000/
+      <<: *airflow-common-env
+      AIRFLOW__API__EXPOSE_CONFIG: "True"
+      AIRFLOW_CONN_S3_CONN: s3://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@garage:3900/
     volumes:
       - ./dags:/opt/airflow/dags
       - ./plugins:/opt/airflow/plugins
@@ -231,14 +210,9 @@ services:
       - airflow-init
     command: scheduler
     environment:
-      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
-      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres-airflow:5432/airflow
-      - AIRFLOW__CORE__FERNET_KEY=please_change_me
-      - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      - AIRFLOW__CORE__AUTH_MANAGER=airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
-      - AIRFLOW__CORE__EXECUTION_API_SERVER_URL=http://airflow-webserver:8080/execution/
-      - AIRFLOW__API_AUTH__JWT_SECRET=please_change_me_jwt_secret
-      - AIRFLOW_CONN_S3_CONN=s3://minio:minio123@minio:9000/
+      <<: *airflow-common-env
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-webserver:8080/execution/
+      AIRFLOW_CONN_S3_CONN: s3://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@garage:3900/
     volumes:
       - ./dags:/opt/airflow/dags
       - ./plugins:/opt/airflow/plugins
@@ -255,12 +229,8 @@ services:
       - airflow-init
     command: dag-processor
     environment:
-      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
-      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres-airflow:5432/airflow
-      - AIRFLOW__CORE__FERNET_KEY=please_change_me
-      - AIRFLOW__CORE__LOAD_EXAMPLES=False
-      - AIRFLOW__API_AUTH__JWT_SECRET=please_change_me_jwt_secret
-      - AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL=10
+      <<: *airflow-common-env
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: 10
     volumes:
       - ./dags:/opt/airflow/dags
       - ./plugins:/opt/airflow/plugins
@@ -278,13 +248,13 @@ services:
     environment:
       SUPERSET_ENV: development
       SUPERSET_LOAD_EXAMPLES: "no"
-      SUPERSET_SECRET_KEY: supersecret
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
     depends_on:
       - clickhouse
     networks:
       - de_net
     volumes:
-      - superset_home:/app/superset_home    
+      - superset_home:/app/superset_home
 
   # ---------- DBT ----------
   dbt:
@@ -293,6 +263,9 @@ services:
       dockerfile: Dockerfile.dbt
     working_dir: /usr/app
     command: ["sleep", "infinity"]
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
     volumes:
       - ./dbt:/usr/app
       - ./dbt/profiles.yml:/root/.dbt/profiles.yml
@@ -312,17 +285,25 @@ services:
       - ./scripts:/home/jovyan/scripts
       - ./spark/jars:/opt/spark/jars
     environment:
-      - SPARK_MODE=master
-      - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_ACCESS_KEY=minio
-      - MINIO_SECRET_KEY=minio123
+      SPARK_MODE: master
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_REGION: ${S3_REGION:-garage}
+      POSTGRES_HOST: postgres-dwh
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
     networks: [de_net]
     command: >
       /bin/bash -c "exec /usr/local/spark-3.5.0-bin-hadoop3/bin/spark-class org.apache.spark.deploy.master.Master --host spark --port 7077 --webui-port 8080"
 
   # --------- Jupyter ----------
   jupyter:
-    image: jupyter/pyspark-notebook:latest
+    image: jupyter/pyspark-notebook:spark-3.5.0
     container_name: jupyter
     ports:
       - "8889:8888"
@@ -331,11 +312,19 @@ services:
       - ./scripts:/home/jovyan/scripts
       - ./spark/jars:/opt/spark/jars
     environment:
-      - SPARK_MASTER=spark://spark:7077
-      - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_ACCESS_KEY=minio
-      - MINIO_SECRET_KEY=minio123
-      - JUPYTER_TOKEN=admin
+      SPARK_MASTER: spark://spark:7077
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_REGION: ${S3_REGION:-garage}
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN}
+      POSTGRES_HOST: postgres-dwh
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
     networks: [de_net]
     depends_on:
       - spark

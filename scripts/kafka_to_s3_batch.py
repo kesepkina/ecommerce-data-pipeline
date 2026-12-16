@@ -1,3 +1,5 @@
+import os
+
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col, from_json
 from pyspark.sql.types import (
@@ -11,7 +13,7 @@ from pyspark.sql.types import (
 
 spark = (
     SparkSession.builder
-    .appName("KafkaToMinIOBatch")
+    .appName("KafkaToS3Batch")
     .getOrCreate()
 )
 
@@ -20,10 +22,11 @@ spark.sparkContext.setLogLevel("WARN")
 
 hadoop_conf = spark._jsc.hadoopConfiguration()
 
-hadoop_conf.set("fs.s3a.access.key", "minio")
-hadoop_conf.set("fs.s3a.secret.key", "minio123")
-hadoop_conf.set("fs.s3a.endpoint", "http://minio:9000")
+hadoop_conf.set("fs.s3a.access.key", os.environ["S3_ACCESS_KEY"])
+hadoop_conf.set("fs.s3a.secret.key", os.environ["S3_SECRET_KEY"])
+hadoop_conf.set("fs.s3a.endpoint", os.environ.get("S3_ENDPOINT", "http://garage:3900"))
 hadoop_conf.set("fs.s3a.path.style.access", "true")
+hadoop_conf.set("fs.s3a.endpoint.region", os.environ.get("S3_REGION", "garage"))
 hadoop_conf.set(
     "fs.s3a.impl",
     "org.apache.hadoop.fs.s3a.S3AFileSystem",
@@ -71,7 +74,7 @@ query = (
     .option("path", "s3a://bucket/kafka_output")
     .option(
     "checkpointLocation",
-    "/tmp/kafka_to_minio_batch_checkpoint"
+    "/tmp/kafka_to_s3_batch_checkpoint"
     )
     .outputMode("append")
     .trigger(once=True)
@@ -80,6 +83,6 @@ query = (
 
 query.awaitTermination()
 
-print("Новые данные успешно записаны в MinIO.")
+print("Новые данные успешно записаны в S3.")
 
 spark.stop()

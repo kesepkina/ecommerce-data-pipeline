@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -23,6 +24,13 @@ EXPECTED_TABLES = [
     "product_category_name_translation.csv",
 ]
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
+
 
 def download_dataset() -> Path:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -42,25 +50,26 @@ def verify_tables(root: Path) -> tuple[list[str], list[str]]:
 
 
 def main() -> int:
-    print(f"Скачиваю {DATASET} → {OUTPUT_DIR}")
+    logger.info("Скачиваю %s → %s", DATASET, OUTPUT_DIR)
     download_path = download_dataset()
-    print(f"Файлы датасета: {download_path}")
+    logger.info("Файлы датасета: %s", download_path)
 
-    search_root = OUTPUT_DIR if OUTPUT_DIR.exists() else download_path
-    present, missing = verify_tables(search_root)
+    present, missing = verify_tables(download_path)
 
-    print(f"\nНайдено таблиц: {len(present)}/{len(EXPECTED_TABLES)}")
+    logger.info("Найдено таблиц: %s/%s", len(present), len(EXPECTED_TABLES))
+    found = collect_csv_files(download_path)
+
     for name in present:
-        size_kb = collect_csv_files(search_root)[name].stat().st_size / 1024
-        print(f"  OK  {name} ({size_kb:.1f} KB)")
+        size_kb = found[name].stat().st_size / 1024
+        logger.info("OK  %s (%.1f KB)", name, size_kb)
 
     if missing:
-        print("\nОтсутствуют:")
+        logger.error("Отсутствуют:")
         for name in missing:
-            print(f"  MISSING  {name}")
+            logger.error("MISSING  %s", name)
         return 1
 
-    print("\nВсе таблицы на месте.")
+    logger.info("Все таблицы на месте.")
     return 0
 
 

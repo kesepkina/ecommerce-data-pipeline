@@ -8,32 +8,32 @@
 
 1. Раз в минуту DAG `sales_generator` внутри контейнера Spark запускает `scripts/sales_producer_batch.py` и кладёт 10 JSON-сообщений в топик Kafka `product_sales`.
 2. Тот же DAG триггерит `sales_pipeline`.
-3. `scripts/kafka_to_minio_batch.py` (Spark Structured Streaming, `trigger(once=True)`) читает топик и пишет Parquet в MinIO: `s3a://bucket/kafka_output`.
-4. `scripts/minio_to_clickhouse.py` читает эти файлы, отбрасывает уже загруженные `event_id` и вставляет новые строки в ClickHouse: база `sales`, таблица `raw_sales`.
+3. `scripts/kafka_to_s3_batch.py` (Spark Structured Streaming, `trigger(once=True)`) читает топик и пишет Parquet в Garage S3: `s3a://bucket/kafka_output`.
+4. `scripts/s3_to_clickhouse.py` читает эти файлы, отбрасывает уже загруженные `event_id` и вставляет новые строки в ClickHouse: база `sales`, таблица `raw_sales`.
 
 Сообщение о продаже: `event_id`, `event_time`, `product_id`, `product_name`, `category`, `price`, `quantity`, `customer_id`, `country`.
 
 Рядом лежит второй, ручной контур (команды в `ИНСТРУКЦИИ/запуск_пайплайнов.md`):
 
-- пакетно: таблица `orders` в Postgres → `scripts/pg_to_minio.py` → `s3a://bucket/batch_output/`;
+- пакетно: таблица `orders` в Postgres → `scripts/pg_to_s3.py` → `s3a://bucket/batch_output/`;
 - CDC: Debezium (`pg-connector.json`) читает WAL Postgres и публикует изменения `public.orders` в топик `pg.public.orders`;
 - бесконечный продюсер с хоста: `python scripts/sales_producer.py` (брокер `localhost:29092`, тот же топик `product_sales`).
 
-`scripts/kafka_to_minio.py` — тот же разбор `product_sales`, но стрим без остановки (`awaitTermination`), его запускают руками, не из DAG.
+`scripts/kafka_to_s3.py` — тот же разбор `product_sales`, но стрим без остановки (`awaitTermination`), его запускают руками, не из DAG.
 
 ## Сервисы
 
 | Сервис | Зачем | Адрес |
 | --- | --- | --- |
-| postgres-src | Источник для JDBC и Debezium (`mydb`, WAL `logical`) | `localhost:5433`, `postgres` / `postgres` |
+| postgres-dwh | Источник для JDBC и Debezium (`olist`, WAL `logical`) | `localhost:5433`, креды в `.env` |
 | Kafka + Zookeeper | Очередь событий | с хоста `localhost:29092`, из сети Docker `kafka:9092` |
 | Debezium Connect | CDC из Postgres | `localhost:8083` |
 | Kafka UI | Топики и коннекторы | http://localhost:8082 |
-| MinIO | Озеро, Parquet | API `localhost:9002`, консоль http://localhost:9001, `minio` / `minio123` |
+| Garage S3 | Озеро, Parquet | API `localhost:9002`, admin UI http://localhost:3903, креды в `.env` |
 | ClickHouse | Витрина для аналитики | HTTP `8123`, native `9000`, пользователь `default`, пароль пустой |
-| Airflow 3 | Оркестрация (`api-server`, scheduler, dag-processor) | http://localhost:8080, `admin` / `admin` |
+| Airflow 3 | Оркестрация (`api-server`, scheduler, dag-processor) | http://localhost:8080, креды в `.env` |
 | Spark | Мастер, на нём крутятся `spark-submit` | UI http://localhost:8081 |
-| Jupyter | Ноутбуки рядом со Spark | http://localhost:8889, токен `admin` |
+| Jupyter | Ноутбуки рядом со Spark | http://localhost:8889, токен в `.env` |
 | Superset | Дашборды поверх ClickHouse | http://localhost:8088, сначала инициализация из `ИНСТРУКЦИИ` |
 | dbt | Заготовка трансформаций в ClickHouse | контейнер просто живёт (`sleep infinity`), модель — `hello_world` |
 
@@ -52,9 +52,10 @@
 
 ## Запуск
 
-Нужен Docker. JAR `aws-java-sdk-bundle-1.12.526.jar` уже лежит в `spark/jars/` (его нет в git из-за размера, ссылка в `ИНСТРУКЦИИ/запуск_пайплайнов.md`).
+Нужен Docker. Секреты — в `.env` (образец: `.env.example`). JAR `aws-java-sdk-bundle-1.12.526.jar` уже лежит в `spark/jars/` (его нет в git из-за размера, ссылка в `ИНСТРУКЦИИ/запуск_пайплайнов.md`).
 
 ```powershell
+copy .env.example .env   # если ещё нет .env
 docker compose up -d --build
 ```
 
@@ -83,10 +84,10 @@ ORDER BY (event_time, event_id);
 
 ## Куда смотреть, если делать свой проект
 
-- Источник событий: `scripts/sales_producer_batch.py` (или JDBC в `pg_to_minio.py`, или Debezium в `pg-connector.json`).
-- Контракт сообщения: схема в `scripts/kafka_to_minio_batch.py` и колонки `INSERT` в `scripts/minio_to_clickhouse.py`.
+- Источник событий: `scripts/sales_producer_batch.py` (или JDBC в `pg_to_s3.py`, или Debezium в `pg-connector.json`).
+- Контракт сообщения: схема в `scripts/kafka_to_s3_batch.py` и колонки `INSERT` в `scripts/s3_to_clickhouse.py`.
 - Расписание и порядок шагов: `dags/sales_generator.py` и `dags/sales_pipeline.py`.
-- Куда писать сырьё: путь `s3a://bucket/...` в скриптах. `minio-init` создаёт бакет `bucket`.
+- Куда писать сырьё: путь `s3a://bucket/...` в скриптах. Garage создаёт бакет `bucket` при старте (`--default-bucket`).
 - Модели поверх сырых данных: `dbt/`. Сейчас это заглушка.
 - Отчёт: Superset → ClickHouse, URI из инструкции: `clickhouse+http://default:@clickhouse:8123/default` (для продаж укажи базу `sales`).
 

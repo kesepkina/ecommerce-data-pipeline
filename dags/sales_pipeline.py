@@ -10,11 +10,11 @@ with DAG(
     schedule=None,
     catchup=False,
     max_active_runs=1,
-    tags=["streaming", "kafka", "minio", "clickhouse"],
+    tags={"streaming", "kafka", "s3", "clickhouse"},
 ) as dag:
 
-    kafka_to_minio = BashOperator(
-        task_id="kafka_to_minio",
+    kafka_to_s3 = BashOperator(
+        task_id="kafka_to_s3",
         bash_command=(
             "docker exec spark spark-submit "
             "--jars "
@@ -24,19 +24,19 @@ with DAG(
             "/opt/spark/jars/commons-pool2-2.11.1.jar,"
             "/opt/spark/jars/hadoop-aws-3.3.4.jar,"
             "/opt/spark/jars/aws-java-sdk-bundle-1.12.526.jar "
-            "/home/jovyan/scripts/kafka_to_minio_batch.py"
+            "/home/jovyan/scripts/kafka_to_s3_batch.py"
         ),
     )
 
-    minio_to_clickhouse = BashOperator(
-        task_id="minio_to_clickhouse",
+    s3_to_clickhouse = BashOperator(
+        task_id="s3_to_clickhouse",
         bash_command=(
             "docker exec spark spark-submit "
             "--jars "
             "/opt/spark/jars/hadoop-aws-3.3.4.jar,"
             "/opt/spark/jars/aws-java-sdk-bundle-1.12.526.jar "
-            "/home/jovyan/scripts/minio_to_clickhouse.py"
+            "/home/jovyan/scripts/s3_to_clickhouse.py"
         ),
     )
 
-    kafka_to_minio >> minio_to_clickhouse
+    kafka_to_s3 >> s3_to_clickhouse

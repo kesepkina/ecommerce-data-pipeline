@@ -6,7 +6,7 @@ USER root
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install -r /tmp/requirements.txt
 
-# Копируем JAR-файлы для Kafka, S3/MinIO, ClickHouse и PostgreSQL
+# Копируем JAR-файлы для Kafka, S3, ClickHouse и PostgreSQL
 COPY ./spark/jars /opt/spark/jars/
 
 # Формируем список дополнительных JAR-файлов для Spark
