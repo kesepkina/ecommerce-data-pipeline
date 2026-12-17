@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg2
+import psycopg2.extras
 from dotenv import load_dotenv
 from psycopg2 import Error as PgError
 from psycopg2 import OperationalError, sql
@@ -325,7 +326,13 @@ def _insert_from_staging(
         )
 
 
-def load_full_refresh(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID) -> int:
+def load_full_refresh(
+    conn,
+    spec: TableSpec,
+    csv_path: Path,
+    batch_id: uuid.UUID,
+    ingested_at: datetime,
+) -> int:
     try:
         recreate_table(conn, spec)
         staging = create_staging(conn, spec)
@@ -336,7 +343,7 @@ def load_full_refresh(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID
             staging,
             source_file=csv_path.name,
             batch_id=batch_id,
-            ingested_at=datetime.now(timezone.utc),
+            ingested_at=ingested_at,
             only_new=False,
         )
         rows = table_count(conn, spec.table)
@@ -347,7 +354,13 @@ def load_full_refresh(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID
         raise
 
 
-def load_append(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID) -> int:
+def load_append(
+    conn,
+    spec: TableSpec,
+    csv_path: Path,
+    batch_id: uuid.UUID,
+    ingested_at: datetime,
+) -> int:
     try:
         ensure_table(conn, spec)
         before = table_count(conn, spec.table)
@@ -359,7 +372,7 @@ def load_append(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID) -> i
             staging,
             source_file=csv_path.name,
             batch_id=batch_id,
-            ingested_at=datetime.now(timezone.utc),
+            ingested_at=ingested_at,
             only_new=True,
         )
         inserted = table_count(conn, spec.table) - before
@@ -399,11 +412,14 @@ def main() -> int:
         return 1
 
     loader = load_full_refresh if args.mode == "full_refresh" else load_append
+    psycopg2.extras.register_uuid()
     batch_id = uuid.uuid4()
+    ingested_at = datetime.now(timezone.utc)
     logger.info(
-        "Режим: %s | batch_id=%s | %s:%s/%s",
+        "Режим: %s | batch_id=%s | ingested_at=%s | %s:%s/%s",
         args.mode,
         batch_id,
+        ingested_at.isoformat(),
         PG_CONFIG["host"],
         PG_CONFIG["port"],
         PG_CONFIG["dbname"],
@@ -428,7 +444,7 @@ def main() -> int:
 
         for csv_name, spec in TABLES.items():
             try:
-                rows = loader(conn, spec, RAW_DIR / csv_name, batch_id)
+                rows = loader(conn, spec, RAW_DIR / csv_name, batch_id, ingested_at)
             except PgError as exc:
                 failed += 1
                 logger.error(
