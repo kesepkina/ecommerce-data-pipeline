@@ -1,0 +1,267 @@
+version: 2
+
+sources:
+  - name: olist
+    description: CSV Olist Brazilian Ecommerce, загруженные в схему raw.
+    schema: raw
+    tables:
+      - name: customers
+        description: Покупатели. Одна строка на customer_id заказа.
+        data_tests:
+          - row_count
+        columns:
+          - name: customer_id
+            description: Идентификатор покупателя в заказе.
+            data_type: text
+            data_tests: [not_null]
+          - name: customer_unique_id
+            description: Устойчивый идентификатор покупателя между заказами.
+            data_type: text
+            data_tests: [not_null]
+          - name: customer_zip_code_prefix
+            description: Префикс почтового индекса.
+            data_type: text
+          - name: customer_city
+            description: Город покупателя.
+            data_type: text
+          - name: customer_state
+            description: Штат покупателя.
+            data_type: text
+          - &ingested_at
+            name: ingested_at
+            description: Время загрузки файла, одно на весь прогон.
+            data_type: timestamptz
+            data_tests: [not_null]
+          - &source_file
+            name: source_file
+            description: Имя исходного CSV.
+            data_type: text
+            data_tests: [not_null]
+          - &batch_id
+            name: batch_id
+            description: Идентификатор прогона загрузчика.
+            data_type: uuid
+            data_tests: [not_null]
+
+      - name: geolocation
+        description: Координаты почтовых индексов. Первичного ключа нет.
+        data_tests:
+          - row_count
+        columns:
+          - name: geolocation_zip_code_prefix
+            description: Префикс почтового индекса.
+            data_type: text
+          - name: geolocation_lat
+            description: Широта.
+            data_type: double precision
+          - name: geolocation_lng
+            description: Долгота.
+            data_type: double precision
+          - name: geolocation_city
+            description: Город.
+            data_type: text
+          - name: geolocation_state
+            description: Штат.
+            data_type: text
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: orders
+        description: Заказы.
+        data_tests:
+          - row_count
+        columns:
+          - name: order_id
+            description: Идентификатор заказа.
+            data_type: text
+            data_tests: [not_null]
+          - name: customer_id
+            description: Покупатель заказа.
+            data_type: text
+          - name: order_status
+            description: Статус заказа.
+            data_type: text
+          - name: order_purchase_timestamp
+            description: Время покупки.
+            data_type: timestamp
+          - name: order_approved_at
+            description: Время подтверждения оплаты.
+            data_type: timestamp
+          - name: order_delivered_carrier_date
+            description: Время передачи перевозчику.
+            data_type: timestamp
+          - name: order_delivered_customer_date
+            description: Время доставки покупателю.
+            data_type: timestamp
+          - name: order_estimated_delivery_date
+            description: Обещанная дата доставки.
+            data_type: timestamp
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: order_items
+        description: Позиции заказа. Ключ — order_id и order_item_id.
+        data_tests:
+          - row_count
+        columns:
+          - name: order_id
+            description: Идентификатор заказа.
+            data_type: text
+            data_tests: [not_null]
+          - name: order_item_id
+            description: Номер позиции внутри заказа.
+            data_type: integer
+            data_tests: [not_null]
+          - name: product_id
+            description: Товар.
+            data_type: text
+          - name: seller_id
+            description: Продавец.
+            data_type: text
+          - name: shipping_limit_date
+            description: Крайний срок передачи продавцом.
+            data_type: timestamp
+          - name: price
+            description: Цена позиции.
+            data_type: numeric
+          - name: freight_value
+            description: Стоимость доставки позиции.
+            data_type: numeric
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: order_payments
+        description: Платежи заказа. Ключ — order_id и payment_sequential.
+        data_tests:
+          - row_count
+        columns:
+          - name: order_id
+            description: Идентификатор заказа.
+            data_type: text
+            data_tests: [not_null]
+          - name: payment_sequential
+            description: Порядковый номер платежа в заказе.
+            data_type: integer
+            data_tests: [not_null]
+          - name: payment_type
+            description: Способ оплаты.
+            data_type: text
+          - name: payment_installments
+            description: Число платежей в рассрочку.
+            data_type: integer
+          - name: payment_value
+            description: Сумма платежа.
+            data_type: numeric
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: order_reviews
+        description: Отзывы. Ключ — review_id и order_id.
+        data_tests:
+          - row_count
+        columns:
+          - name: review_id
+            description: Идентификатор отзыва.
+            data_type: text
+            data_tests: [not_null]
+          - name: order_id
+            description: Заказ, к которому относится отзыв.
+            data_type: text
+            data_tests: [not_null]
+          - name: review_score
+            description: Оценка от 1 до 5.
+            data_type: integer
+          - name: review_comment_title
+            description: Заголовок отзыва.
+            data_type: text
+          - name: review_comment_message
+            description: Текст отзыва.
+            data_type: text
+          - name: review_creation_date
+            description: Дата создания отзыва.
+            data_type: timestamp
+          - name: review_answer_timestamp
+            description: Время ответа на отзыв.
+            data_type: timestamp
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: products
+        description: Товары.
+        data_tests:
+          - row_count
+        columns:
+          - name: product_id
+            description: Идентификатор товара.
+            data_type: text
+            data_tests: [not_null]
+          - name: product_category_name
+            description: Категория на португальском.
+            data_type: text
+          - name: product_name_lenght
+            description: Длина названия. Имя колонки сохранено как в CSV.
+            data_type: integer
+          - name: product_description_lenght
+            description: Длина описания. Имя колонки сохранено как в CSV.
+            data_type: integer
+          - name: product_photos_qty
+            description: Число фотографий.
+            data_type: integer
+          - name: product_weight_g
+            description: Вес, граммы.
+            data_type: numeric
+          - name: product_length_cm
+            description: Длина, см.
+            data_type: numeric
+          - name: product_height_cm
+            description: Высота, см.
+            data_type: numeric
+          - name: product_width_cm
+            description: Ширина, см.
+            data_type: numeric
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: sellers
+        description: Продавцы.
+        data_tests:
+          - row_count
+        columns:
+          - name: seller_id
+            description: Идентификатор продавца.
+            data_type: text
+            data_tests: [not_null]
+          - name: seller_zip_code_prefix
+            description: Префикс почтового индекса.
+            data_type: text
+          - name: seller_city
+            description: Город продавца.
+            data_type: text
+          - name: seller_state
+            description: Штат продавца.
+            data_type: text
+          - *ingested_at
+          - *source_file
+          - *batch_id
+
+      - name: product_category_name_translation
+        description: Перевод названий категорий на английский.
+        data_tests:
+          - row_count
+        columns:
+          - name: product_category_name
+            description: Категория на португальском.
+            data_type: text
+            data_tests: [not_null]
+          - name: product_category_name_english
+            description: Категория на английском.
+            data_type: text
+          - *ingested_at
+          - *source_file
+          - *batch_id

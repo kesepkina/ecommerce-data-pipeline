@@ -1,8 +1,8 @@
-name: 'de1'
+name: 'ecommerce_datastore_dbt'
 version: '1.0.0'
 config-version: 2
 
-profile: 'de1'
+profile: 'ecommerce_datastore'
 
 model-paths: ["models"]
 analysis-paths: ["analyses"]
@@ -15,6 +15,35 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+# Глобальные переменные
+vars:
+  raw_schema: raw
+  min_valid_date: '2016-01-01'
+  max_valid_date: '2018-12-31'
+
 models:
-  de1:
-    +materialized: view
+  ecommerce_datastore_dbt:
+    staging:
+      +materialized: view
+      +schema: stg
+      +tags: ["staging"]
+
+    intermediate:
+      +materialized: view
+      +schema: int
+      +tags: ["intermediate"]
+
+    marts:
+      +materialized: table
+      +schema: marts
+      +tags: ["marts"]
+
+# Seeds, если будут справочники
+seeds:
+  olist_dbt:
+    +schema: seeds
+
+# Тесты
+data_tests:
+  +store_failures: true         # сохранять упавшие строки в таблицы для разбора
+  +schema: dbt_test_failures
