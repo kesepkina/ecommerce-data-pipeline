@@ -11,8 +11,10 @@ import argparse
 import logging
 import os
 import sys
+import uuid
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg2
@@ -42,13 +44,22 @@ PG_CONFIG = {
 
 SCHEMA = "raw"
 MODES = ("full_refresh", "append")
+METADATA_COLUMNS = (
+    ("ingested_at", "TIMESTAMPTZ"),
+    ("source_file", "TEXT"),
+    ("batch_id", "UUID"),
+)
+_METADATA_DDL = """,
+        ingested_at TIMESTAMPTZ NOT NULL,
+        source_file TEXT NOT NULL,
+        batch_id UUID NOT NULL"""
 
 
 @dataclass(frozen=True)
 class TableSpec:
     table: str
     columns_ddl: str
-    pk: tuple[str, ...]  # пустой → dedup по всем колонкам
+    pk: tuple[str, ...]  # пустой → dedup по бизнес-колонкам
 
 
 TABLES: dict[str, TableSpec] = {
@@ -164,6 +175,20 @@ TABLES: dict[str, TableSpec] = {
 }
 
 
+def business_column_names(columns_ddl: str) -> tuple[str, ...]:
+    names: list[str] = []
+    for line in columns_ddl.splitlines():
+        line = line.strip().rstrip(",")
+        if not line or line.upper().startswith("PRIMARY KEY"):
+            continue
+        names.append(line.split()[0])
+    return tuple(names)
+
+
+def _columns_ddl(spec: TableSpec) -> sql.SQL:
+    return sql.SQL(spec.columns_ddl.strip().rstrip(",") + _METADATA_DDL)
+
+
 def ensure_schema(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(SCHEMA)))
@@ -182,9 +207,23 @@ def recreate_table(conn, spec: TableSpec) -> None:
             sql.SQL("CREATE TABLE {}.{} ({})").format(
                 sql.Identifier(SCHEMA),
                 sql.Identifier(spec.table),
-                sql.SQL(spec.columns_ddl),
+                _columns_ddl(spec),
             )
         )
+
+
+def ensure_metadata_columns(conn, spec: TableSpec) -> None:
+    """Старые таблицы без метаданных: колонки nullable, чтобы ALTER прошёл на непустой таблице."""
+    with conn.cursor() as cur:
+        for name, col_type in METADATA_COLUMNS:
+            cur.execute(
+                sql.SQL("ALTER TABLE {}.{} ADD COLUMN IF NOT EXISTS {} {}").format(
+                    sql.Identifier(SCHEMA),
+                    sql.Identifier(spec.table),
+                    sql.Identifier(name),
+                    sql.SQL(col_type),
+                )
+            )
 
 
 def ensure_table(conn, spec: TableSpec) -> None:
@@ -193,9 +232,10 @@ def ensure_table(conn, spec: TableSpec) -> None:
             sql.SQL("CREATE TABLE IF NOT EXISTS {}.{} ({})").format(
                 sql.Identifier(SCHEMA),
                 sql.Identifier(spec.table),
-                sql.SQL(spec.columns_ddl),
+                _columns_ddl(spec),
             )
         )
+    ensure_metadata_columns(conn, spec)
 
 
 def table_count(conn, table: str) -> int:
@@ -221,31 +261,84 @@ def copy_into(conn, schema: str, table: str, csv_path: Path) -> None:
         )
 
 
-def _insert_new_from_staging(conn, spec: TableSpec, staging: str) -> None:
-    target = sql.SQL("{}.{}").format(sql.Identifier(SCHEMA), sql.Identifier(spec.table))
-    stage = sql.Identifier(staging)
-
+def create_staging(conn, spec: TableSpec) -> str:
+    """Временная таблица только с бизнес-колонками, в порядке CSV."""
+    staging = f"_stg_{spec.table}"
     with conn.cursor() as cur:
-        if spec.pk:
+        cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(staging)))
+        cur.execute(
+            sql.SQL("CREATE TEMP TABLE {} (LIKE {}.{} INCLUDING DEFAULTS)").format(
+                sql.Identifier(staging),
+                sql.Identifier(SCHEMA),
+                sql.Identifier(spec.table),
+            )
+        )
+        for name, _col_type in METADATA_COLUMNS:
             cur.execute(
-                sql.SQL("INSERT INTO {} SELECT * FROM {} ON CONFLICT DO NOTHING").format(
-                    target, stage
+                sql.SQL("ALTER TABLE {} DROP COLUMN {}").format(
+                    sql.Identifier(staging),
+                    sql.Identifier(name),
                 )
             )
+    return staging
+
+
+def _insert_from_staging(
+    conn,
+    spec: TableSpec,
+    staging: str,
+    *,
+    source_file: str,
+    batch_id: uuid.UUID,
+    ingested_at: datetime,
+    only_new: bool,
+) -> None:
+    business = business_column_names(spec.columns_ddl)
+    biz_cols = sql.SQL(", ").join(sql.Identifier(name) for name in business)
+    insert_cols = sql.SQL(", ").join(
+        sql.Identifier(name) for name in (*business, *(name for name, _ in METADATA_COLUMNS))
+    )
+    target = sql.SQL("{}.{}").format(sql.Identifier(SCHEMA), sql.Identifier(spec.table))
+    stage = sql.Identifier(staging)
+    params = (ingested_at, source_file, batch_id)
+
+    with conn.cursor() as cur:
+        if not only_new or spec.pk:
+            query = sql.SQL("INSERT INTO {} ({}) SELECT {}, %s, %s, %s FROM {}").format(
+                target, insert_cols, biz_cols, stage
+            )
+            if only_new and spec.pk:
+                query = sql.SQL("{} ON CONFLICT DO NOTHING").format(query)
+            cur.execute(query, params)
             return
 
-        # Нет PK (geolocation): EXCEPT быстрее коррелированного NOT EXISTS
+        # Нет PK (geolocation): EXCEPT только по бизнес-колонкам, иначе metadata
+        # делает каждую повторную загрузку «новой».
         cur.execute(
-            sql.SQL("INSERT INTO {} SELECT * FROM {} EXCEPT SELECT * FROM {}").format(
-                target, stage, target
-            )
+            sql.SQL(
+                "INSERT INTO {} ({}) "
+                "SELECT {}, %s, %s, %s FROM ("
+                "SELECT {} FROM {} EXCEPT SELECT {} FROM {}"
+                ") AS new_rows"
+            ).format(target, insert_cols, biz_cols, biz_cols, stage, biz_cols, target),
+            params,
         )
 
 
-def load_full_refresh(conn, spec: TableSpec, csv_path: Path) -> int:
+def load_full_refresh(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID) -> int:
     try:
         recreate_table(conn, spec)
-        copy_into(conn, SCHEMA, spec.table, csv_path)
+        staging = create_staging(conn, spec)
+        copy_into(conn, "pg_temp", staging, csv_path)
+        _insert_from_staging(
+            conn,
+            spec,
+            staging,
+            source_file=csv_path.name,
+            batch_id=batch_id,
+            ingested_at=datetime.now(timezone.utc),
+            only_new=False,
+        )
         rows = table_count(conn, spec.table)
         conn.commit()
         return rows
@@ -254,23 +347,21 @@ def load_full_refresh(conn, spec: TableSpec, csv_path: Path) -> int:
         raise
 
 
-def load_append(conn, spec: TableSpec, csv_path: Path) -> int:
+def load_append(conn, spec: TableSpec, csv_path: Path, batch_id: uuid.UUID) -> int:
     try:
         ensure_table(conn, spec)
-        staging = f"_stg_{spec.table}"
         before = table_count(conn, spec.table)
-
-        with conn.cursor() as cur:
-            cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(staging)))
-            cur.execute(
-                sql.SQL("CREATE TEMP TABLE {} (LIKE {}.{} INCLUDING DEFAULTS)").format(
-                    sql.Identifier(staging),
-                    sql.Identifier(SCHEMA),
-                    sql.Identifier(spec.table),
-                )
-            )
+        staging = create_staging(conn, spec)
         copy_into(conn, "pg_temp", staging, csv_path)
-        _insert_new_from_staging(conn, spec, staging)
+        _insert_from_staging(
+            conn,
+            spec,
+            staging,
+            source_file=csv_path.name,
+            batch_id=batch_id,
+            ingested_at=datetime.now(timezone.utc),
+            only_new=True,
+        )
         inserted = table_count(conn, spec.table) - before
         conn.commit()
         return inserted
@@ -308,9 +399,11 @@ def main() -> int:
         return 1
 
     loader = load_full_refresh if args.mode == "full_refresh" else load_append
+    batch_id = uuid.uuid4()
     logger.info(
-        "Режим: %s | %s:%s/%s",
+        "Режим: %s | batch_id=%s | %s:%s/%s",
         args.mode,
+        batch_id,
         PG_CONFIG["host"],
         PG_CONFIG["port"],
         PG_CONFIG["dbname"],
@@ -335,7 +428,7 @@ def main() -> int:
 
         for csv_name, spec in TABLES.items():
             try:
-                rows = loader(conn, spec, RAW_DIR / csv_name)
+                rows = loader(conn, spec, RAW_DIR / csv_name, batch_id)
             except PgError as exc:
                 failed += 1
                 logger.error(
