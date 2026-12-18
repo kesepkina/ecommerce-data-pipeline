@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: int__orders_enriched
+    description: "Заказ с клиентом, суммами, оплатой, отзывом и метриками доставки. 1 строка = 1 заказ"
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: delay_days
+        description: "Положительное значение = опоздание относительно оценочной даты"
+      - name: review_score
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+                quote: false
+                config: {severity: warn}
+
+  - name: int__order_reviews_dedup
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]     # после дедупликации дублей быть не должно
+
+  - name: int__order_items_agg
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+
+  - name: int__order_payments_agg
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+
+  - name: int__customers_unique
+    columns:
+      - name: customer_unique_id
+        data_tests: [unique, not_null]
+
+  - name: int__geolocation_zip
+    columns:
+      - name: zip_code_prefix
+        data_tests: [unique, not_null]
+
+  - name: int__products_enriched
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+        
