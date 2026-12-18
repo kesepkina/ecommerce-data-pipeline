@@ -1,0 +1,110 @@
+version: 2
+
+models:
+  - name: stg__orders
+    description: "Заказы: типизированные даты, статус в lower-case"
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg__customers')
+                field: customer_id
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [delivered, shipped, canceled, unavailable, invoiced, processing, created, approved]
+
+  - name: stg__customers
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: zip_code_prefix
+        data_tests:
+          - dbt_expectations.expect_column_values_to_match_regex:
+              arguments:
+                regex: '^[0-9]{5}$'
+
+  - name: stg__order_items
+    columns:
+      - name: order_item_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg__orders')
+                field: order_id
+      - name: price
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+
+  - name: stg__order_reviews
+    columns:
+      - name: review_key
+        data_tests:
+          - unique:
+              config: {severity: warn}
+          - not_null
+      - name: review_score
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+                quote: false
+
+  - name: stg__products
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+
+  - name: stg__sellers
+    columns:
+      - name: seller_id
+        data_tests: [unique, not_null]
+      - name: zip_code_prefix
+        data_tests:
+          - dbt_expectations.expect_column_values_to_match_regex:
+              arguments:
+                regex: '^[0-9]{5}$'
+
+  - name: stg__order_payments
+    columns:
+      - name: order_payment_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg__orders')
+                field: order_id
+      - name: payment_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [credit_card, boleto, voucher, debit_card, not_defined]
+      - name: payment_value
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+
+  - name: stg__product_category_name_translation
+    columns:
+      - name: category_name
+        data_tests: [unique, not_null]
+
+  - name: stg__geolocation
+    columns:
+      - name: zip_code_prefix
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_match_regex:
+              arguments:
+                regex: '^[0-9]{5}$'
