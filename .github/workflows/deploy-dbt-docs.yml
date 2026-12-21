@@ -23,9 +23,6 @@ jobs:
 
     runs-on: ubuntu-latest
 
-    env:
-      DBT_PROFILES_DIR: ${{ runner.temp }}/dbt-profiles
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,8 +37,9 @@ jobs:
 
       - name: Create temporary dbt profile
         run: |
-          mkdir -p "$DBT_PROFILES_DIR"
-          cat > "$DBT_PROFILES_DIR/profiles.yml" << 'EOF'
+          echo "DBT_PROFILES_DIR=$RUNNER_TEMP/dbt-profiles" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/dbt-profiles"
+          cat > "$RUNNER_TEMP/dbt-profiles/profiles.yml" << 'EOF'
           ecommerce_datastore:
             target: ci
             outputs:
