@@ -46,13 +46,13 @@ models:
       - name: product_id
         data_tests: [unique, not_null]
 
-  - name: int_order_items_enriched
+  - name: int__order_items_enriched
     description: "Позиции заказов с клиентом и датой покупки. 1 строка = 1 позиция"
     columns:
       - name: order_item_key
         data_tests: [unique, not_null]
 
-  - name: int_sellers
+  - name: int__sellers
     columns:
       - name: seller_id
         data_tests: [unique, not_null]

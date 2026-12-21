@@ -38,11 +38,6 @@ models:
       +schema: marts
       +tags: ["marts"]
 
-# Seeds, если будут справочники
-seeds:
-  olist_dbt:
-    +schema: seeds
-
 # Тесты
 data_tests:
   +store_failures: true         # сохранять упавшие строки в таблицы для разбора
