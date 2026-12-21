@@ -41,18 +41,22 @@ agg as (
         max(purchased_at)           as last_order_at
     from customer_orders
     group by customer_unique_id
+),
+
+final as (
+    select
+        agg.customer_unique_id,
+        latest.zip_code_prefix,
+        latest.city,
+        latest.state,
+        agg.orders_count,
+        agg.first_order_at,
+        agg.last_order_at,
+        (agg.orders_count > 1)          as is_repeat_customer
+    from agg
+    inner join latest
+        on agg.customer_unique_id = latest.customer_unique_id
+       and latest.rn = 1
 )
 
-select
-    agg.customer_unique_id,
-    latest.zip_code_prefix,
-    latest.city,
-    latest.state,
-    agg.orders_count,
-    agg.first_order_at,
-    agg.last_order_at,
-    (agg.orders_count > 1)          as is_repeat_customer
-from agg
-inner join latest
-    on agg.customer_unique_id = latest.customer_unique_id
-   and latest.rn = 1
+select * from final

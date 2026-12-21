@@ -22,12 +22,16 @@ agg as (
         bool_or(payment_type = 'voucher')   as has_voucher
     from payments
     group by order_id
+),
+
+final as (
+    select
+        agg.*,
+        main_type.main_payment_type
+    from agg
+    left join main_type
+        on agg.order_id = main_type.order_id
+       and main_type.rn = 1
 )
 
-select
-    agg.*,
-    main_type.main_payment_type
-from agg
-left join main_type
-    on agg.order_id = main_type.order_id
-   and main_type.rn = 1
+select * from final

@@ -1,0 +1,263 @@
+version: 2
+
+models:
+  - name: dim_customers
+    description: "Реальные клиенты. 1 строка = 1 customer_unique_id"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: customer_key
+        data_type: text
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+      - name: customer_unique_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: zip_code_prefix
+        data_type: text
+      - name: city
+        data_type: text
+      - name: state
+        data_type: text
+      - name: lat
+        data_type: double precision
+      - name: lng
+        data_type: double precision
+      - name: orders_count
+        data_type: integer
+      - name: first_order_at
+        data_type: timestamp
+      - name: last_order_at
+        data_type: timestamp
+      - name: is_repeat_customer
+        data_type: boolean
+
+  - name: fct_orders
+    description: "Факт заказов. 1 строка = 1 заказ"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: order_key
+        data_type: text
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: customer_key
+        data_type: text
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_key
+      - name: purchase_date
+        data_type: date
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: order_status
+        data_type: text
+      - name: purchased_at
+        data_type: timestamp
+      - name: approved_at
+        data_type: timestamp
+      - name: delivered_to_carrier_at
+        data_type: timestamp
+      - name: delivered_to_customer_at
+        data_type: timestamp
+      - name: estimated_delivery_at
+        data_type: timestamp
+      - name: items_count
+        data_type: integer
+      - name: items_amount
+        data_type: numeric(12,2)
+      - name: freight_amount
+        data_type: numeric(12,2)
+      - name: total_amount
+        data_type: numeric(12,2)
+      - name: payment_amount
+        data_type: numeric(12,2)
+      - name: main_payment_type
+        data_type: text
+      - name: max_installments
+        data_type: integer
+      - name: review_score
+        data_type: integer
+      - name: approval_hours
+        data_type: numeric(10,2)
+      - name: delivery_days
+        data_type: numeric(10,2)
+      - name: estimated_delivery_days
+        data_type: numeric(10,2)
+      - name: delay_days
+        data_type: numeric(10,2)
+      - name: is_delivered
+        data_type: boolean
+      - name: is_canceled
+        data_type: boolean
+      - name: is_delayed
+        data_type: boolean
+
+  - name: fct_order_items
+    description: "Факт позиций заказов. 1 строка = 1 позиция"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: order_item_key
+        data_type: text
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+      - name: order_key
+        data_type: text
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_key
+      - name: customer_key
+        data_type: text
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_key
+      - name: product_key
+        data_type: text
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_key
+      - name: seller_key
+        data_type: text
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sellers')
+                field: seller_key
+      - name: purchase_date
+        data_type: date
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: order_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: order_item_id
+        data_type: integer
+      - name: order_status
+        data_type: text
+      - name: shipping_limit_at
+        data_type: timestamp
+      - name: price
+        data_type: numeric(12,2)
+      - name: freight_value
+        data_type: numeric(12,2)
+      - name: total_amount
+        data_type: numeric(12,2)
+
+  - name: dim_products
+    description: "Товары. 1 строка = 1 product_id"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: product_key
+        data_type: text
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: category_name
+        data_type: text
+      - name: category_name_pt
+        data_type: text
+      - name: name_length
+        data_type: integer
+      - name: description_length
+        data_type: integer
+      - name: photos_qty
+        data_type: integer
+      - name: weight_g
+        data_type: integer
+      - name: length_cm
+        data_type: integer
+      - name: height_cm
+        data_type: integer
+      - name: width_cm
+        data_type: integer
+      - name: volume_cm3
+        data_type: integer
+      - name: is_category_missing
+        data_type: boolean
+      - name: is_weight_suspicious
+        data_type: boolean
+
+  - name: dim_sellers
+    description: "Продавцы. 1 строка = 1 seller_id"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: seller_key
+        data_type: text
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+      - name: seller_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: zip_code_prefix
+        data_type: text
+      - name: city
+        data_type: text
+      - name: state
+        data_type: text
+      - name: lat
+        data_type: double precision
+      - name: lng
+        data_type: double precision
+
+  - name: dim_date
+    description: "Календарь. 1 строка = 1 день"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: date_day
+        data_type: date
+        constraints:
+          - type: primary_key
+        data_tests: [unique, not_null]
+      - name: year
+        data_type: integer
+      - name: quarter
+        data_type: integer
+      - name: month
+        data_type: integer
+      - name: year_month
+        data_type: text
+      - name: day_of_week
+        data_type: integer
+      - name: day_name
+        data_type: text
+      - name: is_weekend
+        data_type: boolean
