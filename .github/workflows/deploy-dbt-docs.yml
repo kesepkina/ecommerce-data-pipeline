@@ -60,7 +60,7 @@ jobs:
 
       - name: Generate dbt documentation
         working-directory: dbt
-        run: dbt docs generate --empty-catalog --output-dir site
+        run: dbt docs generate --empty-catalog --target-path site
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
