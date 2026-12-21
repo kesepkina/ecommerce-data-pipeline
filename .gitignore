@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Airflow logs (generated at runtime)
+logs/
+
+# dbt artifacts
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/.user.yml
+
+# AWS SDK bundle exceeds GitHub's 100MB file limit - downloaded manually per README
+spark/jars/aws-java-sdk-bundle-*.jar
+
+# Jupyter
+notebooks/.ipynb_checkpoints/
+*.ipynb
+
+# Env files
+.env
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Spark
+../spark/spark-events/
+../spark/work/
+../spark/logs/
+
+# Airflow
+logs/
+airflow.cfg
+*.log
