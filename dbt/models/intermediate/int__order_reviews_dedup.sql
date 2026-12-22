@@ -1,26 +1,26 @@
-with ranked as (
-    select
+WITH ranked AS (
+    SELECT
         *,
-        row_number() over (
-            partition by order_id
-            order by answered_at desc nulls last, created_at desc nulls last, review_key
-        ) as rn
-    from {{ ref('stg__order_reviews') }}
+        row_number() OVER (
+            PARTITION BY order_id
+            ORDER BY answered_at DESC NULLS LAST, created_at DESC NULLS LAST, review_key ASC
+        ) AS rn
+    FROM {{ ref('stg__order_reviews') }}
 ),
 
-final as (
-    select
+final AS (
+    SELECT
         review_key,
         review_id,
         order_id,
         review_score,
         comment_title,
         comment_message,
-        (comment_message is not null)   as has_comment,
         created_at,
-        answered_at
-    from ranked
-    where rn = 1
+        answered_at,
+        (comment_message IS NOT null) AS has_comment
+    FROM ranked
+    WHERE rn = 1
 )
 
-select * from final
+SELECT * FROM final

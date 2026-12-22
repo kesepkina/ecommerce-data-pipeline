@@ -1,12 +1,12 @@
-with source as (
-    select * from {{ source('olist', 'product_category_name_translation') }}
+WITH source AS (
+    SELECT * FROM {{ source('olist', 'product_category_name_translation') }}
 ),
 
-renamed as (
-    select
-        lower({{ clean_string('product_category_name') }})      as category_name,
-        lower({{ clean_string('product_category_name_english') }}) as category_name_english
-    from source
+renamed AS (
+    SELECT
+        lower({{ clean_string('product_category_name') }}) AS category_name,
+        lower({{ clean_string('product_category_name_english') }}) AS category_name_english
+    FROM source
 )
 
-select * from renamed
+SELECT * FROM renamed

@@ -1,16 +1,15 @@
-with products as (
-    select * from {{ ref('stg__products') }}
+WITH products AS (
+    SELECT * FROM {{ ref('stg__products') }}
 ),
 
-translation as (
-    select * from {{ ref('stg__product_category_name_translation') }}
+translation AS (
+    SELECT * FROM {{ ref('stg__product_category_name_translation') }}
 ),
 
-final as (
-    select
+final AS (
+    SELECT
         p.product_id,
-        p.category_name                                         as category_name_pt,
-        coalesce(t.category_name_english, p.category_name, 'unknown') as category_name,
+        p.category_name AS category_name_pt,
         p.name_length,
         p.description_length,
         p.photos_qty,
@@ -18,12 +17,13 @@ final as (
         p.length_cm,
         p.height_cm,
         p.width_cm,
-        p.length_cm * p.height_cm * p.width_cm                  as volume_cm3,
-        (p.category_name is null)                               as is_category_missing,
-        (coalesce(p.weight_g, 0) = 0)                           as is_weight_suspicious
-    from products p
-    left join translation t
-        on p.category_name = t.category_name
+        coalesce(t.category_name_english, p.category_name, 'unknown') AS category_name,
+        p.length_cm * p.height_cm * p.width_cm AS volume_cm3,
+        (p.category_name IS null) AS is_category_missing,
+        (coalesce(p.weight_g, 0) = 0) AS is_weight_suspicious
+    FROM products AS p
+    LEFT JOIN translation AS t
+        ON p.category_name = t.category_name
 )
 
-select * from final
+SELECT * FROM final

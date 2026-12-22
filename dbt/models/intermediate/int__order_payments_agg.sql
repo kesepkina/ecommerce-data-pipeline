@@ -1,37 +1,38 @@
-with payments as (
-    select * from {{ ref('stg__order_payments') }}
+WITH payments AS (
+    SELECT * FROM {{ ref('stg__order_payments') }}
 ),
 
-main_type as (
-    select
+main_type AS (
+    SELECT
         order_id,
-        payment_type as main_payment_type,
-        row_number() over (
-            partition by order_id
-            order by payment_value desc, payment_sequential
-        ) as rn
-    from payments
+        payment_type AS main_payment_type,
+        row_number() OVER (
+            PARTITION BY order_id
+            ORDER BY payment_value DESC, payment_sequential ASC
+        ) AS rn
+    FROM payments
 ),
 
-agg as (
-    select
+agg AS (
+    SELECT
         order_id,
-        count(*)                            as payments_count,
-        sum(payment_value)                  as payment_amount,
-        max(payment_installments)           as max_installments,
-        bool_or(payment_type = 'voucher')   as has_voucher
-    from payments
-    group by order_id
+        count(*) AS payments_count,
+        sum(payment_value) AS payment_amount,
+        max(payment_installments) AS max_installments,
+        bool_or(payment_type = 'voucher') AS has_voucher
+    FROM payments
+    GROUP BY order_id
 ),
 
-final as (
-    select
+final AS (
+    SELECT
         agg.*,
         main_type.main_payment_type
-    from agg
-    left join main_type
-        on agg.order_id = main_type.order_id
-       and main_type.rn = 1
+    FROM agg
+    LEFT JOIN main_type
+        ON
+            agg.order_id = main_type.order_id
+            AND main_type.rn = 1
 )
 
-select * from final
+SELECT * FROM final

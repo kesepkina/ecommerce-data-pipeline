@@ -1,4 +1,4 @@
-with spine as (
+WITH spine AS (
     {{ dbt_utils.date_spine(
         datepart="day",
         start_date="cast('2016-01-01' as date)",
@@ -6,17 +6,17 @@ with spine as (
     ) }}
 ),
 
-final as (
-    select
-        date_day::date                                  as date_day,
-        extract(year from date_day)::integer            as year,
-        extract(quarter from date_day)::integer         as quarter,
-        extract(month from date_day)::integer           as month,
-        to_char(date_day, 'YYYY-MM')                    as year_month,
-        extract(isodow from date_day)::integer          as day_of_week,
-        to_char(date_day, 'Dy')                         as day_name,
-        (extract(isodow from date_day) in (6, 7))       as is_weekend
-    from spine
+final AS (
+    SELECT
+        date_day::date AS date_day,
+        extract(YEAR FROM date_day)::integer AS year,
+        extract(QUARTER FROM date_day)::integer AS quarter,
+        extract(MONTH FROM date_day)::integer AS month,
+        to_char(date_day, 'YYYY-MM') AS year_month,
+        extract(ISODOW FROM date_day)::integer AS day_of_week,
+        to_char(date_day, 'Dy') AS day_name,
+        (extract(ISODOW FROM date_day) IN (6, 7)) AS is_weekend
+    FROM spine
 )
 
-select * from final
+SELECT * FROM final

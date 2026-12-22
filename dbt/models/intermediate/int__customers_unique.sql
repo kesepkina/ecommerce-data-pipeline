@@ -1,14 +1,18 @@
-with customers as (
-    select * from {{ ref('stg__customers') }}
+WITH customers AS (
+    SELECT * FROM {{ ref('stg__customers') }}
 ),
 
-orders as (
-    select order_id, customer_id, purchased_at, order_status
-    from {{ ref('stg__orders') }}
+orders AS (
+    SELECT
+        order_id,
+        customer_id,
+        purchased_at,
+        order_status
+    FROM {{ ref('stg__orders') }}
 ),
 
-customer_orders as (
-    select
+customer_orders AS (
+    SELECT
         c.customer_unique_id,
         c.zip_code_prefix,
         c.city,
@@ -16,35 +20,35 @@ customer_orders as (
         o.order_id,
         o.purchased_at,
         o.order_status
-    from customers c
-    inner join orders o on c.customer_id = o.customer_id
+    FROM customers AS c
+    INNER JOIN orders AS o ON c.customer_id = o.customer_id
 ),
 
-latest as (
-    select
+latest AS (
+    SELECT
         customer_unique_id,
         zip_code_prefix,
         city,
         state,
-        row_number() over (
-            partition by customer_unique_id
-            order by purchased_at desc, order_id
-        ) as rn
-    from customer_orders
+        row_number() OVER (
+            PARTITION BY customer_unique_id
+            ORDER BY purchased_at DESC, order_id ASC
+        ) AS rn
+    FROM customer_orders
 ),
 
-agg as (
-    select
+agg AS (
+    SELECT
         customer_unique_id,
-        count(distinct order_id)    as orders_count,
-        min(purchased_at)           as first_order_at,
-        max(purchased_at)           as last_order_at
-    from customer_orders
-    group by customer_unique_id
+        count(DISTINCT order_id) AS orders_count,
+        min(purchased_at) AS first_order_at,
+        max(purchased_at) AS last_order_at
+    FROM customer_orders
+    GROUP BY customer_unique_id
 ),
 
-final as (
-    select
+final AS (
+    SELECT
         agg.customer_unique_id,
         latest.zip_code_prefix,
         latest.city,
@@ -52,11 +56,12 @@ final as (
         agg.orders_count,
         agg.first_order_at,
         agg.last_order_at,
-        (agg.orders_count > 1)          as is_repeat_customer
-    from agg
-    inner join latest
-        on agg.customer_unique_id = latest.customer_unique_id
-       and latest.rn = 1
+        (agg.orders_count > 1) AS is_repeat_customer
+    FROM agg
+    INNER JOIN latest
+        ON
+            agg.customer_unique_id = latest.customer_unique_id
+            AND latest.rn = 1
 )
 
-select * from final
+SELECT * FROM final

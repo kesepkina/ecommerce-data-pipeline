@@ -1,11 +1,11 @@
 {{ config(materialized='table') }}
 
-select
+SELECT
     zip_code_prefix,
-    avg(lat)                                            as lat,
-    avg(lng)                                            as lng,
-    mode() within group (order by city)                 as city,
-    mode() within group (order by state)                as state,
-    count(*)                                            as points_count
-from {{ ref('stg__geolocation') }}
-group by zip_code_prefix
+    avg(lat) AS lat,
+    avg(lng) AS lng,
+    mode() WITHIN GROUP (ORDER BY city) AS city,
+    mode() WITHIN GROUP (ORDER BY state) AS state,
+    count(*) AS points_count
+FROM {{ ref('stg__geolocation') }}
+GROUP BY zip_code_prefix

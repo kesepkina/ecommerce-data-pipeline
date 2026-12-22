@@ -1,21 +1,21 @@
-with sellers as (
-    select * from {{ ref('stg__sellers') }}
+WITH sellers AS (
+    SELECT * FROM {{ ref('stg__sellers') }}
 ),
 
-geo as (
-    select * from {{ ref('int__geolocation_zip') }}
+geo AS (
+    SELECT * FROM {{ ref('int__geolocation_zip') }}
 ),
 
-final as (
-    select
+final AS (
+    SELECT
         s.seller_id,
         s.zip_code_prefix,
         s.city,
         s.state,
         g.lat,
         g.lng
-    from sellers s
-    left join geo g on s.zip_code_prefix = g.zip_code_prefix
+    FROM sellers AS s
+    LEFT JOIN geo AS g ON s.zip_code_prefix = g.zip_code_prefix
 )
 
-select * from final
+SELECT * FROM final

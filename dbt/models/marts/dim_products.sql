@@ -1,5 +1,5 @@
-select
-    {{ dbt_utils.generate_surrogate_key(['product_id']) }}  as product_key,
+SELECT
+    {{ dbt_utils.generate_surrogate_key(['product_id']) }} AS product_key,
     product_id,
     category_name,
     category_name_pt,
@@ -13,4 +13,4 @@ select
     volume_cm3,
     is_category_missing,
     is_weight_suspicious
-from {{ ref('int__products_enriched') }}
+FROM {{ ref('int__products_enriched') }}
