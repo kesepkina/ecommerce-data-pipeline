@@ -1,10 +1,31 @@
+exclude: |
+  (?x)^(
+    \.venv/|
+    data/|
+    dbt/target/|
+    dbt/dbt_packages/|
+    dbt/logs/|
+    spark/jars/
+  )
+
 repos:
-  - repo: https://github.com/sqlfluff/sqlfluff
-    rev: 4.6.1
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-added-large-files
+
+  - repo: local
     hooks:
       - id: sqlfluff-lint
-        args: [--config, dbt/.sqlfluff]
+        name: sqlfluff-lint
+        entry: python scripts/run_sqlfluff_lint.py
+        language: python
+        files: ^dbt/(models|tests)/.*\.sql$
         additional_dependencies:
+          - sqlfluff==4.6.1
           - sqlfluff-templater-dbt==4.6.1
           - dbt-core==1.12.8
           - dbt-postgres==1.11.0
