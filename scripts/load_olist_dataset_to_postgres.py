@@ -199,7 +199,7 @@ def ensure_schema(conn) -> None:
 def recreate_table(conn, spec: TableSpec) -> None:
     with conn.cursor() as cur:
         cur.execute(
-            sql.SQL("DROP TABLE IF EXISTS {}.{}").format(
+            sql.SQL("DROP TABLE IF EXISTS {}.{} CASCADE").format(
                 sql.Identifier(SCHEMA),
                 sql.Identifier(spec.table),
             )
