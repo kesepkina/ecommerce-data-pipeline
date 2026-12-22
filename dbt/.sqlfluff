@@ -1,0 +1,29 @@
+
+[sqlfluff]
+dialect = postgres
+templater = dbt
+encoding = utf-8
+
+# Общие настройки
+max_line_length = 100
+large_file_skip_byte_limit = 0
+
+# Исключаем правила, которые пока не хотим применять
+exclude_rules =
+
+[sqlfluff:templater:dbt]
+project_dir = .
+profiles_dir = .
+
+[sqlfluff:indentation]
+tab_space_size = 4
+indent_unit = space
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:layout.long_lines]
+ignore_comment_lines = True

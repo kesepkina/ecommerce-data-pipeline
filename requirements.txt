@@ -8,3 +8,6 @@ apache-airflow-providers-apache-spark==4.3.0
 boto3==1.28.57
 kagglehub==1.0.3
 python-dotenv==1.2.4
+sqlfluff==4.6.1
+sqlfluff-templater-dbt==4.6.1
+pre-commit==4.7.0

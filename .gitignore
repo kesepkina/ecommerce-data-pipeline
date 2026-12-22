@@ -4,9 +4,6 @@ __pycache__/
 *.egg-info/
 .venv/
 
-# Airflow logs (generated at runtime)
-logs/
-
 # dbt artifacts
 dbt/target/
 dbt/dbt_packages/
@@ -39,3 +36,5 @@ logs/
 airflow.cfg
 *.log
 /data/raw/
+
+README_local.md
