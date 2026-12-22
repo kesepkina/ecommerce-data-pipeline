@@ -9,7 +9,7 @@ max_line_length = 100
 large_file_skip_byte_limit = 0
 
 # Исключаем правила, которые пока не хотим применять
-exclude_rules =
+exclude_rules = ST06, RF04
 
 [sqlfluff:templater:dbt]
 project_dir = .

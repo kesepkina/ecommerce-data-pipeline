@@ -1,7 +1,7 @@
-select 1
-from (
-    select
-        (select count(*) from {{ ref('stg__order_items') }})       as stg_cnt,
-        (select count(*) from {{ ref('int__order_items_enriched') }})     as int_cnt
-) t
-where stg_cnt <> int_cnt
+SELECT 1
+FROM (
+    SELECT
+        (SELECT count(*) FROM {{ ref('stg__order_items') }}) AS stg_cnt,
+        (SELECT count(*) FROM {{ ref('int__order_items_enriched') }}) AS int_cnt
+) AS t
+WHERE stg_cnt <> int_cnt
