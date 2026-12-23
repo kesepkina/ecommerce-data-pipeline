@@ -1,4 +1,4 @@
-"""Olist ELT: Kaggle CSV → Postgres raw → dbt (stg, int, marts)."""
+"""Olist ELT: Kaggle CSV → S3 → Postgres raw → dbt (stg, int, marts)."""
 
 from datetime import datetime, timedelta
 
@@ -14,14 +14,16 @@ DOC_MD = """
 
 Ежедневный ELT статичного датасета Olist Brazilian Ecommerce.
 
-1. **ingest** — скачать CSV с Kaggle, загрузить в `raw`, проверить 9 таблиц.
+1. **ingest** — скачать CSV с Kaggle, положить в Garage S3, загрузить в `raw`, проверить 9 таблиц.
 2. **dbt** — source-тесты, затем слои `staging` → `intermediate` → `marts`.
 
 Режим загрузки задаётся параметром `load_mode`:
 - `append` (по умолчанию) — добавляет только новые ключи, dbt-views не трогает;
 - `full_refresh` — пересоздаёт таблицы `raw` (`DROP ... CASCADE`). После него dbt заново соберёт views.
 
-Если упала проверка raw — смотреть `data/raw` и логи `load_raw`.
+Если упала загрузка в S3 — смотреть `data/raw` и логи `upload_raw_s3`.
+Если упала загрузка raw — смотреть префикс `olist/raw/<ds>` в бакете и логи `load_raw`.
+Если упала проверка raw — логи `check_raw`.
 Если упал dbt — смотреть `logs/dbt` и схему `dbt_test_failures`.
 """
 
@@ -43,13 +45,13 @@ default_args = {
 
 with DAG(
     dag_id="olist_pipeline",
-    description="Kaggle -> raw -> dbt (stg, int, marts)",
+    description="Kaggle -> S3 -> raw -> dbt (stg, int, marts)",
     start_date=datetime(2026, 1, 1),
     schedule="@daily",
     catchup=False,
     max_active_runs=1,
     default_args=default_args,
-    tags=["olist", "dbt", "postgres"],
+    tags=["olist", "dbt", "postgres", "s3"],
     params={
         "load_mode": Param(
             "append",
@@ -67,11 +69,22 @@ with DAG(
             execution_timeout=timedelta(minutes=30),
         )
 
+        upload_s3 = BashOperator(
+            task_id="upload_raw_s3",
+            bash_command=(
+                f"python {SCRIPTS_DIR}/upload_olist_raw_to_s3.py "
+                "--prefix olist/raw/{{ ds }}"
+            ),
+            execution_timeout=timedelta(minutes=10),
+        )
+
         load_raw = BashOperator(
             task_id="load_raw",
             bash_command=(
                 f"python {SCRIPTS_DIR}/load_olist_dataset_to_postgres.py "
-                "--mode {{ params.load_mode }}"
+                "--mode {{ params.load_mode }} "
+                "--source s3 "
+                "--prefix olist/raw/{{ ds }}"
             ),
             execution_timeout=timedelta(minutes=20),
         )
@@ -83,7 +96,7 @@ with DAG(
             retries=1,
         )
 
-        download >> load_raw >> check_raw
+        download >> upload_s3 >> load_raw >> check_raw
 
     with TaskGroup(group_id="dbt") as dbt:
         ensure_deps = BashOperator(

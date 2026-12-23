@@ -3,6 +3,10 @@
 Режимы:
   full_refresh — пересоздать таблицы и залить CSV целиком
   append       — добавить только новые строки (по primary key / natural key)
+
+Источник:
+  s3    — CSV из Garage S3 (префикс olist/raw), по умолчанию
+  local — CSV из data/raw
 """
 
 from __future__ import annotations
@@ -11,6 +15,7 @@ import argparse
 import logging
 import os
 import sys
+import tempfile
 import uuid
 from contextlib import closing
 from dataclasses import dataclass
@@ -19,12 +24,16 @@ from pathlib import Path
 
 import psycopg2
 import psycopg2.extras
+from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 from psycopg2 import Error as PgError
 from psycopg2 import OperationalError, sql
 
+from olist_s3 import DEFAULT_PREFIX, bucket_name, download_csv_files
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
+SOURCES = ("local", "s3")
 
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -398,26 +407,76 @@ def parse_args() -> argparse.Namespace:
         default="append",
         help="append (по умолчанию) или full_refresh",
     )
+    parser.add_argument(
+        "--source",
+        choices=SOURCES,
+        default="s3",
+        help="s3 (по умолчанию) или local",
+    )
+    parser.add_argument(
+        "--prefix",
+        default=DEFAULT_PREFIX,
+        help=f"префикс CSV в S3 (по умолчанию {DEFAULT_PREFIX})",
+    )
     return parser.parse_args()
 
 
-def main() -> int:
-    args = parse_args()
-    missing = [name for name in TABLES if not (RAW_DIR / name).exists()]
+def missing_csv(raw_dir: Path) -> list[str]:
+    return [name for name in TABLES if not (raw_dir / name).is_file()]
+
+
+def resolve_raw_dir(args: argparse.Namespace, tmp_dir: Path | None) -> Path | None:
+    if args.source == "local":
+        missing = missing_csv(RAW_DIR)
+        if missing:
+            logger.error("Нет CSV в %s:", RAW_DIR)
+            for name in missing:
+                logger.error("MISSING  %s", name)
+            logger.error("Сначала запустите: python scripts/download_olist_dataset_locally.py")
+            return None
+        return RAW_DIR
+
+    if tmp_dir is None:
+        raise RuntimeError("для --source s3 нужен временный каталог")
+
+    try:
+        download_csv_files(tmp_dir, args.prefix)
+    except KeyError as exc:
+        logger.error("Не задана переменная окружения: %s", exc)
+        return None
+    except (BotoCoreError, ClientError, OSError) as exc:
+        logger.error(
+            "Не удалось скачать CSV из s3://%s/%s/: %s",
+            bucket_name(),
+            args.prefix.strip("/"),
+            exc,
+        )
+        return None
+
+    missing = missing_csv(tmp_dir)
     if missing:
-        logger.error("Нет CSV в %s:", RAW_DIR)
+        logger.error("Нет CSV в s3://%s/%s/:", bucket_name(), args.prefix.strip("/"))
         for name in missing:
             logger.error("MISSING  %s", name)
-        logger.error("Сначала запустите: python scripts/download_olist_dataset_locally.py")
-        return 1
+        logger.error("Сначала запустите: python scripts/upload_olist_raw_to_s3.py")
+        return None
+    return tmp_dir
 
+
+def load_from_dir(args: argparse.Namespace, raw_dir: Path) -> int:
     loader = load_full_refresh if args.mode == "full_refresh" else load_append
     psycopg2.extras.register_uuid()
     batch_id = uuid.uuid4()
     ingested_at = datetime.now(timezone.utc)
+    source_label = (
+        f"s3://{bucket_name()}/{args.prefix.strip('/')}"
+        if args.source == "s3"
+        else str(RAW_DIR)
+    )
     logger.info(
-        "Режим: %s | batch_id=%s | ingested_at=%s | %s:%s/%s",
+        "Режим: %s | source=%s | batch_id=%s | ingested_at=%s | %s:%s/%s",
         args.mode,
+        source_label,
         batch_id,
         ingested_at.isoformat(),
         PG_CONFIG["host"],
@@ -444,7 +503,7 @@ def main() -> int:
 
         for csv_name, spec in TABLES.items():
             try:
-                rows = loader(conn, spec, RAW_DIR / csv_name, batch_id, ingested_at)
+                rows = loader(conn, spec, raw_dir / csv_name, batch_id, ingested_at)
             except PgError as exc:
                 failed += 1
                 logger.error(
@@ -472,6 +531,21 @@ def main() -> int:
 
         logger.info("Обработано таблиц: %s", len(TABLES))
         return 0
+
+
+def main() -> int:
+    args = parse_args()
+    if args.source == "s3":
+        with tempfile.TemporaryDirectory(prefix="olist_raw_") as tmp:
+            raw_dir = resolve_raw_dir(args, Path(tmp))
+            if raw_dir is None:
+                return 1
+            return load_from_dir(args, raw_dir)
+
+    raw_dir = resolve_raw_dir(args, None)
+    if raw_dir is None:
+        return 1
+    return load_from_dir(args, raw_dir)
 
 
 if __name__ == "__main__":
