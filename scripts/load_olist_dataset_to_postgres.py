@@ -395,8 +395,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         choices=MODES,
-        default="full_refresh",
-        help="full_refresh (по умолчанию) или append",
+        default="append",
+        help="append (по умолчанию) или full_refresh",
     )
     return parser.parse_args()
 
